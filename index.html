@@ -50,7 +50,8 @@ button{font-weight:700;cursor:pointer}
 #seta{left:50%;top:72%;transform:translateX(-50%);font-size:2.4rem;color:#ffb020;pointer-events:none}
 #cal{left:50%;bottom:calc(8px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:3;text-align:center;font-size:.75rem}
 #cal input{display:block;width:180px;padding:0;margin:0}
-#cores{display:none}
+#cores{flex-wrap:wrap}
+#cores button{color:#000;font-size:1.3rem}
 #dano{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;box-shadow:inset 0 0 90px 40px #ff1020}
 #dano.on{animation:dano .9s}
 @keyframes dano{0%{opacity:1}100%{opacity:0}}
@@ -63,10 +64,11 @@ button{font-weight:700;cursor:pointer}
 <body>
 <div id="menu">
   <h1>Mira AR</h1>
-  <p>Mire no adversário e atire. A mira fica vermelha quando reconhece uma pessoa. São 20 acertos para eliminar.</p>
+  <p>Prenda no peito o marcador impresso do seu número. A mira fica vermelha quando o tiro vai contar. São 20 acertos para eliminar.</p>
   <input id="nome" maxlength="14" placeholder="Seu apelido">
   <input id="sala" maxlength="8" placeholder="Código da sala (ex: FESTA1)">
-  <div id="cores"></div>
+  <p>Seu número de marcador (cada um escolhe um diferente):</p><div id="cores"></div>
+  <p><a href="marcadores.html" style="color:#fff">Imprimir marcadores</a></p>
   <button class="main" id="entrar">Ligar câmera e entrar</button>
   <button class="main" id="treinar">Treinar sozinho (drones e bonecos)</button>
   <p><label><input type="checkbox" id="virar" style="width:auto"> Arma do arquivo aparece ao contrário</label></p>
@@ -90,6 +92,8 @@ button{font-weight:700;cursor:pointer}
   <div id="tela" class="hud"><h2 id="titulo"></h2><p id="texto"></p><div id="lista"></div><button class="main" id="comecar">Começar partida</button><button id="fechar">Sair da sala</button></div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
@@ -253,10 +257,10 @@ $("treinar").onclick=async()=>{
   try{const p=window.claude&&await claude.use("permissions");p&&await p.request(["camera","motion"])}catch(e){}
   try{await camera()}catch(e){}
 };
-const CORES=[["Rosa","#ff2fb3",320],["Verde","#2ee64a",125],["Azul","#1673ff",215],["Amarelo","#ffe100",53],["Roxo","#8b2cff",268]];
+const CORES=[["Rosa","#ff2fb3",320],["Verde","#2ee64a",125],["Azul","#1673ff",215],["Amarelo","#ffe100",53],["Roxo","#8b2cff",268],["Laranja","#ff8c1a",30],["Ciano","#20e0e0",180],["Vermelho","#ff4545",0],["Branco","#ffffff",0],["Cinza","#b0b8c4",0]];
 let cor=0,room=null,stream=null,eu={},outros=[],visto={},municao=10,entrouEm=0,ocupado=0,fimDesde=0,por="",ac;
 const guarda=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}};
-CORES.forEach((c,i)=>{const b=document.createElement("button");b.style.background=c[1];b.setAttribute("aria-label",c[0]);b.onclick=()=>escolhe(i);$("cores").append(b)});
+CORES.forEach((c,i)=>{const b=document.createElement("button");b.style.background=c[1];b.textContent=i+1;b.setAttribute("aria-label",c[0]);b.onclick=()=>escolhe(i);$("cores").append(b)});
 function escolhe(i){cor=i;[...$("cores").children].forEach((b,j)=>b.className=i===j?"on":"")}
 escolhe(+guarda("cor")||0);$("virar").checked=guarda("virar")==="1";$("virar").onchange=()=>guarda("virar",$("virar").checked?"1":"0");$("nome").value=guarda("nome")||"";$("sala").value=guarda("sala")||"";
 
@@ -342,17 +346,17 @@ function desenha(){
   const todos=[eu,...outros],rodada=todos.filter(o=>o.r===eu.r&&o.p),vivos=rodada.filter(o=>o.a);
   let fim=false;
   if(eu.r&&vivos.length<=1){fimDesde=fimDesde||Date.now();fim=Date.now()-fimDesde>2000}else fimDesde=0;
-  const repetida=false;
+  const repetida=new Set(todos.map(o=>o.c)).size<todos.length;
   let t="",x="",botao=false;
   if(!room){t="";}
-  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":"Em CADA celular: toque no nome de cada adversário e registre a roupa dele. Com 2 jogadores, é um registro por celular.";botao=todos.length>1&&outros.every(o=>fichas[o.u])}
+  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":"Cada um com o marcador do seu número no peito.";botao=todos.length>1&&!repetida}
   else if(fim){t=vivos[0]?(vivos[0]===eu?"Você venceu!":vivos[0].n+" venceu"):"Empate";botao=todos.length>1&&!repetida}
   else if(!eu.p){t="Partida em andamento";x="Você joga na próxima rodada."}
   else if(!eu.a){t="Você foi eliminado";x=por+" acertou você. Não dá para voltar nesta rodada."}
   $("tela").hidden=!t;$("titulo").textContent=t;$("texto").textContent=x;$("comecar").hidden=!botao;
   $("comecar").textContent=eu.r?"Nova rodada":"Começar partida";
   const marca=JSON.stringify(todos.map(o=>[o.n,o.u,o.a,eu.r,(fichas[o.u]||[]).length]));
-  if(marca!==listaAntes)listaAntes=marca,$("lista").replaceChildren(...todos.map(o=>{const d=document.createElement(o===eu?"div":"button");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent=o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");if(o!==eu){d.textContent+=fichas[o.u]?" ✓ registrado (toque para outro ângulo)":" · toque para registrar";d.onclick=()=>{escaneando=o;desenha()}}return d}));
+  if(marca!==listaAntes)listaAntes=marca,$("lista").replaceChildren(...todos.map(o=>{const d=document.createElement(o===eu?"div":"button");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent="["+(o.c+1)+"] "+o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");if(false){d.textContent+=fichas[o.u]?" ✓ registrado (toque para outro ângulo)":" · toque para registrar";d.onclick=()=>{escaneando=o;desenha()}}return d}));
   $("aviso").textContent=!room?"Sem conexão com a sala: saia e tente de novo":eu.a?"Vivos: "+vivos.length:"";
   if(room&&eu.a&&Date.now()<recadoAte)$("aviso").textContent=recado;
   $("info").textContent=(room?"♥ "+eu.v+"  ·  ":"")+municao+"/10";
@@ -386,11 +390,11 @@ function fracao(dados,matiz){
   return n/1024;
 }
 let recado="",recadoAte=0,modelo=null,pessoa=null,vistoEm=0,escaneando=null;
-const fichas={},foto=document.createElement("canvas");
+const fichas={},quadroM=document.createElement("canvas"),foto=document.createElement("canvas");
 let compat=false;try{compat=localStorage.getItem("gpu")==="1"}catch(e){}
 function diz(t){$("det").textContent="Detector "+(compat?"GPU":"leve")+": "+t+" · toque para trocar"}
 $("det").onclick=()=>{compat=!compat;guarda("gpu",compat?"1":"0");location.reload()};
-let lento=false,esc=1,fichaAtual=null,alvoAtual=null,alvoT=0,ultimo={t:0},listaAntes="",parecido=0;
+let leitor=null,lento=false,esc=1,fichaAtual=null,alvoAtual=null,alvoT=0,ultimo={t:0},listaAntes="",parecido=0;
 // detecta pessoas no centro da imagem, várias vezes por segundo
 // MediaPipe (EfficientDet-Lite0): bem mais leve que o detector anterior
 async function carregaDetector(){
@@ -420,9 +424,9 @@ async function carregaDetector(){
       const na=m=>gente.filter(d=>{const[a,b,w,h]=d.bbox;return x>a-w*m&&x<a+w*(1+m)&&y>b-h*m&&y<b+h*(1+m)}).sort((p,q)=>p.bbox[2]*p.bbox[3]-q.bbox[2]*q.bbox[3]);
       const achou=na(0)[0]||(gente.length===1?na(.1)[0]:null);
       if(achou){pessoa=achou.bbox;vistoEm=Date.now()}else if(Date.now()-vistoEm>300)pessoa=null;
-      if(achou){fichaAtual=ficha();const m=eu.a?alvoNaMira():null;alvoAtual=m;alvoT=Date.now()}
-      else if(!pessoa)alvoAtual=fichaAtual=null;
-      const cm=!pessoa?"":escaneando||alvoAtual?"#ff3048":"#ffd21a";
+      const m=eu.a?alvoNaMira():null;
+      if(m){alvoAtual=m;alvoT=Date.now()}else if(Date.now()-alvoT>300)alvoAtual=null;
+      const cm=alvoAtual?"#ff3048":pessoa?"#ffd21a":"";
       $("mira").style.borderColor=cm;$("mira").style.boxShadow=cm?"0 0 0 6px "+cm:"";
     }
   }catch(e){modelo=null;diz("erro: "+String(e.message||e).slice(0,60))}
@@ -443,17 +447,22 @@ function parte(topo,alt){
   return t;
 }
 function alvoNaMira(){
-  if(!room||!pessoa||Date.now()-vistoEm>2500)return null;
-  const f=ficha();let melhor=null,maior=0,segundo=0;
-  for(const o of outros){
-    if(o.r!==eu.r||!o.a)continue;
-    let p=0;
-    for(const g of fichas[o.u]||[])p=Math.max(p,f.reduce((t,v,i)=>t+Math.min(v,g[i]),0));
-    if(p>maior){segundo=maior;maior=p;melhor=o}else segundo=Math.max(segundo,p);
+  const v=$("cam");
+  if(!room||!window.AR||!v.videoWidth)return null;
+  leitor=leitor||new AR.Detector({dictionaryName:"ARUCO_MIP_36h12",maxHammingDistance:3});
+  const k=Math.min(1,640/v.videoWidth),W=quadroM.width=Math.round(v.videoWidth*k),H=quadroM.height=Math.round(v.videoHeight*k);
+  const c=quadroM.getContext("2d",{willReadFrequently:true});c.drawImage(v,0,0,W,H);
+  const x=v.videoWidth/2,y=v.videoHeight/2;
+  let melhor=null,menor=1e9;
+  for(const m of leitor.detect(c.getImageData(0,0,W,H))){
+    const o=outros.find(o=>o.c===m.id&&o.r===eu.r&&o.a);if(!o)continue;
+    const mx=m.corners.reduce((t,p)=>t+p.x,0)/4/k,my=m.corners.reduce((t,p)=>t+p.y,0)/4/k,lado=Math.hypot(m.corners[1].x-m.corners[0].x,m.corners[1].y-m.corners[0].y)/k;
+    const d=Math.hypot(mx-x,my-y);
+    // vale se a mira está no marcador ou no corpo da pessoa que o usa
+    const corpo=pessoa&&mx>pessoa[0]&&mx<pessoa[0]+pessoa[2]&&my>pessoa[1]&&my<pessoa[1]+pessoa[3];
+    if((corpo||d<lado*1.5)&&d<menor){menor=d;melhor=o}
   }
-  parecido=maior;
-  // só conta se for parecido E claramente mais que com qualquer outro jogador
-  return maior>=.55&&maior-segundo>=.1?melhor:null;
+  return melhor;
 }
 $("fogo").onclick=()=>{
   const v=$("cam");
@@ -474,7 +483,7 @@ $("fogo").onclick=()=>{
   }
   const alvo=alvoAtual&&Date.now()-alvoT<900?outros.find(o=>o.u===alvoAtual.u&&o.a&&o.r===eu.r):null;
   if(alvo){$("xis").classList.add("on");setTimeout(()=>$("xis").classList.remove("on"),220)}
-  recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?(outros.some(o=>fichas[o.u])?"Roupa só "+Math.round(parecido*100)+"% parecida (precisa de 55%)":"Você ainda não registrou o adversário"):"Errou");recadoAte=Date.now()+1500;
+  recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?"Sem marcador de adversário: não conta":"Errou");recadoAte=Date.now()+1500;
   if(alvo){
     $("mira").classList.add("acerto");setTimeout(()=>$("mira").classList.remove("acerto"),300);
     navigator.vibrate&&navigator.vibrate(80);
