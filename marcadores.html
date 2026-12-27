@@ -1,0 +1,4 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Marcadores Mira AR</title>
+<style>body{font:700 32px system-ui;text-align:center;margin:0;background:#fff;color:#000}section{break-after:page;padding:6vh 0}svg{width:80vw;max-width:18cm;height:auto;padding:1cm;background:#fff}</style>
+<body><script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script><script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
+<script>const d=new AR.Dictionary("ARUCO_MIP_36h12");for(let i=0;i<10;i++)document.body.insertAdjacentHTML("beforeend","<section>Mira AR - jogador "+(i+1)+"<br>"+d.generateSVG(i)+"</section>")</script>
