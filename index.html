@@ -318,13 +318,13 @@ function desenha(){
   const repetida=false;
   let t="",x="",botao=false;
   if(!room){t="";}
-  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":todos.length>2?"Com 3 ou mais: toque no nome de cada adversário e registre a roupa dele.":"Todos prontos?";botao=todos.length>1&&!repetida}
+  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":"Antes de começar, TODOS tocam no nome de cada adversário e registram a roupa dele.";botao=todos.length>1&&outros.every(o=>fichas[o.u])}
   else if(fim){t=vivos[0]?(vivos[0]===eu?"Você venceu!":vivos[0].n+" venceu"):"Empate";botao=todos.length>1&&!repetida}
   else if(!eu.p){t="Partida em andamento";x="Você joga na próxima rodada."}
   else if(!eu.a){t="Você foi eliminado";x=por+" acertou você. Não dá para voltar nesta rodada."}
   $("tela").hidden=!t;$("titulo").textContent=t;$("texto").textContent=x;$("comecar").hidden=!botao;
   $("comecar").textContent=eu.r?"Nova rodada":"Começar partida";
-  $("lista").replaceChildren(...todos.map(o=>{const d=document.createElement("div");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent=o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");if(o!==eu&&!eu.r&&todos.length>2){d.textContent+=fichas[o.u]?" ✓":" · registrar";d.onclick=()=>{escaneando=o;desenha()}}return d}));
+  $("lista").replaceChildren(...todos.map(o=>{const d=document.createElement("div");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent=o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");if(o!==eu){d.textContent+=fichas[o.u]?" ✓":" · registrar";d.onclick=()=>{escaneando=o;desenha()}}return d}));
   $("aviso").textContent=!room?"Sem conexão com a sala: saia e tente de novo":eu.a?"Vivos: "+vivos.length:"";
   if(room&&eu.a&&Date.now()<recadoAte)$("aviso").textContent=recado;
   $("info").textContent=(room?"♥ "+eu.v+"  ·  ":"")+municao+"/10";
@@ -374,34 +374,35 @@ const fichas={};
   setTimeout(olhar,120);
 })();
 // "ficha" = cores da roupa no tronco, para diferenciar 3 ou mais jogadores
-function ficha(){
+function ficha(){return[...parte(.2,.33),...parte(.57,.33)]}
+function parte(topo,alt){
   const[a,b,w,h]=pessoa;
-  cx.drawImage($("cam"),a+w*.3,b+h*.2,w*.4,h*.35,0,0,32,32);
+  cx.drawImage($("cam"),a+w*.3,b+h*topo,w*.4,h*alt,0,0,32,32);
   const d=cx.getImageData(0,0,32,32).data,t=Array(15).fill(0);
   for(let i=0;i<d.length;i+=4){
     const R=d[i],G=d[i+1],B=d[i+2],M=Math.max(R,G,B),k=M-Math.min(R,G,B);
     let n=M<60?12:M<170?13:14;
     if(M>=60&&k/M>.25){const q=M===R?(G-B)/k:M===G?2+(B-R)/k:4+(R-G)/k;n=Math.floor((q*60+360)%360/30)}
-    t[n]+=1/1024;
+    t[n]+=.5/1024;
   }
   return t;
 }
 function alvoNaMira(){
-  if(!room||!pessoa||Date.now()-vistoEm>900)return null;
-  const vivos=outros.filter(o=>o.r===eu.r&&o.a);
-  if(vivos.length<2)return vivos[0]||null;
-  const f=ficha();let melhor=null,maior=0;
-  for(const o of vivos){
-    const g=fichas[o.u];if(!g)continue;
-    const p=f.reduce((t,v,i)=>t+Math.min(v,g[i]),0);
-    if(p>maior){maior=p;melhor=o}
+  if(!room||!pessoa||Date.now()-vistoEm>2500)return null;
+  const f=ficha();let melhor=null,maior=.6;
+  for(const o of outros){
+    if(o.r!==eu.r||!o.a)continue;
+    for(const g of fichas[o.u]||[]){
+      const p=f.reduce((t,v,i)=>t+Math.min(v,g[i]),0);
+      if(p>maior){maior=p;melhor=o}
+    }
   }
   return melhor;
 }
 $("fogo").onclick=()=>{
   const v=$("cam");
   if(escaneando){
-    if(pessoa){fichas[escaneando.u]=ficha();recado=escaneando.n+" registrado!";escaneando=null}
+    if(pessoa){(fichas[escaneando.u]=fichas[escaneando.u]||[]).push(ficha());recado=escaneando.n+" registrado!";escaneando=null}
     else recado="Nenhuma pessoa na mira";
     recadoAte=Date.now()+2000;desenha();return;
   }
@@ -416,7 +417,7 @@ $("fogo").onclick=()=>{
     desenha();return;
   }
   const alvo=alvoNaMira();
-  recado=alvo?"Acertou "+alvo.n+"!":(pessoa?"Jogador não identificado: registre antes da partida":"Errou");recadoAte=Date.now()+1500;
+  recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?"Não é um adversário registrado":"Errou");recadoAte=Date.now()+1500;
   if(alvo){
     $("mira").classList.add("acerto");setTimeout(()=>$("mira").classList.remove("acerto"),300);
     navigator.vibrate&&navigator.vibrate(80);
