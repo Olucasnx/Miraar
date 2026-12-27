@@ -54,6 +54,7 @@ button{font-weight:700;cursor:pointer}
 #dano{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;box-shadow:inset 0 0 90px 40px #ff1020}
 #dano.on{animation:dano .9s}
 @keyframes dano{0%{opacity:1}100%{opacity:0}}
+#det{left:50%;bottom:6px;transform:translateX(-50%);font-size:.7rem;padding:6px 10px;z-index:6;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -75,6 +76,7 @@ button{font-weight:700;cursor:pointer}
   <button id="mirar" class="hud bt" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>MIRAR</button>
   <div id="mira" class="hud"></div>
   <div id="dano"></div>
+  <button id="det" class="hud">Detector</button>
   <div id="seta" class="hud" aria-hidden="true"></div>
   <label id="cal" class="hud" hidden>Ajuste da mira<input id="ajuste" type="range" min="45" max="90" value="66"></label>
   <div id="topo" class="hud"><button id="sair">Sair</button><div id="aviso">Conectando…</div><div id="info"></div></div>
@@ -84,6 +86,7 @@ button{font-weight:700;cursor:pointer}
 </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/tf-backend-wasm.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -359,20 +362,37 @@ function fracao(dados,matiz){
   return n/1024;
 }
 let recado="",recadoAte=0,modelo=null,pessoa=null,vistoEm=0,escaneando=null;
-const fichas={};
+const fichas={},foto=document.createElement("canvas");
+let compat=false;try{compat=localStorage.getItem("compat")==="1"}catch(e){}
+function diz(t){$("det").textContent="Detector"+(compat?" (compatível)":"")+": "+t+" · toque para trocar o modo"}
+$("det").onclick=()=>{compat=!compat;guarda("compat",compat?"1":"0");location.reload()};
 let listaAntes="",parecido=0;
 // detecta pessoas no centro da imagem, várias vezes por segundo
 (async function olhar(){
   try{
     const v=$("cam");
     if(!treino&&!$("jogo").hidden&&v.videoWidth){
-      modelo=modelo||await cocoSsd.load({base:"lite_mobilenet_v2"});
+      if(!modelo){
+        diz("carregando…");
+        if(window.tf){
+          if(compat){tf.wasm.setWasmPaths("https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/");await tf.setBackend("wasm")}
+          await tf.ready();
+        }
+        modelo=await cocoSsd.load({base:"lite_mobilenet_v2"});
+      }
       const x=v.videoWidth/2,y=v.videoHeight/2;
-      const achou=(await modelo.detect(v,6,.45)).find(d=>{const[a,b,w,h]=d.bbox;return d.class==="person"&&x>a+w*.1&&x<a+w*.9&&y>b&&y<b+h});
+      // imagem reduzida: mais rápido e funciona melhor em alguns aparelhos
+      const k=Math.min(1,480/v.videoWidth);
+      foto.width=Math.round(v.videoWidth*k);foto.height=Math.round(v.videoHeight*k);
+      foto.getContext("2d").drawImage(v,0,0,foto.width,foto.height);
+      const ini=Date.now();
+      const gente=(await modelo.detect(foto,6,.3)).filter(d=>d.class==="person").map(d=>({bbox:d.bbox.map(n=>n/k)}));
+      diz(gente.length+" pessoa(s) · "+(Date.now()-ini)+" ms");
+      const achou=gente.find(d=>{const[a,b,w,h]=d.bbox;return x>a&&x<a+w&&y>b&&y<b+h});
       pessoa=achou?achou.bbox:null;vistoEm=Date.now();
       $("mira").style.borderColor=pessoa?"#ff3048":"";$("mira").style.boxShadow=pessoa?"0 0 0 6px #ff3048":"";
     }
-  }catch(e){recado="Detector não carregou. Verifique a internet.";recadoAte=Date.now()+3000}
+  }catch(e){modelo=null;diz("erro: "+String(e.message||e).slice(0,60))}
   setTimeout(olhar,120);
 })();
 // "ficha" = cores da roupa no tronco, para diferenciar 3 ou mais jogadores
