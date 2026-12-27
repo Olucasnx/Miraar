@@ -100,8 +100,8 @@ const $=id=>document.getElementById(id);
 let alvoQ=null,giro=false,treino=false,mundo,palco,alvosT,pontos=0,mirando=false,recuo=0,clarao=0,arma3d=null;
 function criaArma(){
   if(arma3d||!window.THREE)return;
-  let rd;try{rd=new THREE.WebGLRenderer({canvas:$("arma"),alpha:true,antialias:true})}catch(e){return}
-  rd.setPixelRatio(Math.min(devicePixelRatio,2));
+  let rd;try{rd=new THREE.WebGLRenderer({canvas:$("arma"),alpha:true,antialias:false,powerPreference:"high-performance"})}catch(e){return}
+  rd.setPixelRatio(Math.min(devicePixelRatio,1.25));
   const cena=new THREE.Scene(),olho=new THREE.PerspectiveCamera(55,1,.05,10),g=new THREE.Group();
   const sol=new THREE.DirectionalLight(0xffffff,1.1);sol.position.set(-2,3,1);
   cena.add(new THREE.HemisphereLight(0xdde8ff,0x302820,.9),sol,g);
@@ -165,13 +165,14 @@ function criaArma(){
     }
     a.userData={ang,y,caiu:0};alvosT.add(a);
   });
-  let t=0,ultimoTiro=0;
+  let t=0,ultimoTiro=0,antes=0;
   const latao=mat(0xc9a14a,.8,.3),capsulas=[];
   (function quadro(){
     requestAnimationFrame(quadro);
+    if($("jogo").hidden||Date.now()-antes<30)return;antes=Date.now();
     const w=innerWidth,h=innerHeight;
     if($("arma").width!==Math.floor(w*rd.getPixelRatio())||$("arma").height!==Math.floor(h*rd.getPixelRatio())){rd.setSize(w,h,false);olho.aspect=w/h;olho.updateProjectionMatrix()}
-    t+=((mirando?1:0)-t)*.22;recuo*=.84;
+    t+=((mirando?1:0)-t)*.4;recuo*=.72;
     const b=Math.sin(Date.now()/600)*.004*(1-t);
     g.position.set(.4*(1-t)+(Math.random()-.5)*recuo*.02,-.17*(1-t)+b+recuo*.03*(1-t*.7),-1.2+recuo*.2*(1-t*.4));
     g.rotation.set(recuo*.17*(1-t*.8),.13*(1-t),0);
@@ -296,7 +297,7 @@ const salaPeer={join(cod){return new Promise((ok,falha)=>{
 const lobby=Promise.resolve(salaPeer);
 
 async function camera(){
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:960},height:{ideal:540},frameRate:{ideal:30}},audio:false});
   $("cam").srcObject=stream;
 }
 function desliga(){stream&&stream.getTracks().forEach(t=>t.stop());stream=null}
@@ -392,7 +393,7 @@ const fichas={},foto=document.createElement("canvas");
 let compat=false;try{compat=localStorage.getItem("compat")==="1"}catch(e){}
 function diz(t){$("det").textContent="Detector"+(compat?" (compatível)":"")+": "+t+" · toque para trocar o modo"}
 $("det").onclick=()=>{compat=!compat;guarda("compat",compat?"1":"0");location.reload()};
-let ultimo={t:0},listaAntes="",parecido=0;
+let lento=false,esc=1,fichaAtual=null,alvoAtual=null,alvoT=0,ultimo={t:0},listaAntes="",parecido=0;
 // detecta pessoas no centro da imagem, várias vezes por segundo
 (async function olhar(){
   try{
@@ -408,26 +409,29 @@ let ultimo={t:0},listaAntes="",parecido=0;
       }
       const x=v.videoWidth/2,y=v.videoHeight/2;
       // imagem reduzida: mais rápido e funciona melhor em alguns aparelhos
-      const k=Math.min(1,400/v.videoWidth);
+      const k=esc=Math.min(1,(lento?256:352)/v.videoWidth);
       foto.width=Math.round(v.videoWidth*k);foto.height=Math.round(v.videoHeight*k);
       foto.getContext("2d").drawImage(v,0,0,foto.width,foto.height);
       const ini=Date.now();
       const gente=(await modelo.detect(foto,8,.22)).filter(d=>d.class==="person").map(d=>({bbox:d.bbox.map(n=>n/k)}));
-      diz(gente.length+" pessoa(s) · "+(Date.now()-ini)+" ms");
+      const ms=Date.now()-ini;lento=lento||ms>300;
+      diz(gente.length+" pessoa(s) · "+ms+" ms");
       const na=m=>gente.filter(d=>{const[a,b,w,h]=d.bbox;return x>a-w*m&&x<a+w*(1+m)&&y>b-h*m&&y<b+h*(1+m)}).sort((p,q)=>p.bbox[2]*p.bbox[3]-q.bbox[2]*q.bbox[3]);
       const achou=na(0)[0]||(gente.length===1?na(.1)[0]:null);
       if(achou){pessoa=achou.bbox;vistoEm=Date.now()}else if(Date.now()-vistoEm>300)pessoa=null;
-      const cm=!pessoa?"":escaneando||(eu.a&&alvoNaMira())?"#ff3048":"#ffd21a";
+      if(achou){fichaAtual=ficha();const m=eu.a?alvoNaMira():null;alvoAtual=m;alvoT=Date.now()}
+      else if(!pessoa)alvoAtual=fichaAtual=null;
+      const cm=!pessoa?"":escaneando||alvoAtual?"#ff3048":"#ffd21a";
       $("mira").style.borderColor=cm;$("mira").style.boxShadow=cm?"0 0 0 6px "+cm:"";
     }
   }catch(e){modelo=null;diz("erro: "+String(e.message||e).slice(0,60))}
-  setTimeout(olhar,30);
+  setTimeout(olhar,lento?120:50);
 })();
 // "ficha" = cores da roupa no tronco, para diferenciar 3 ou mais jogadores
 function ficha(){return parte(.18,.42)}
 function parte(topo,alt){
   const[a,b,w,h]=pessoa;
-  cx.drawImage($("cam"),a+w*.2,b+h*topo,w*.6,h*alt,0,0,32,32);
+  cx.drawImage(foto,(a+w*.2)*esc,(b+h*topo)*esc,w*.6*esc,h*alt*esc,0,0,32,32);
   const d=cx.getImageData(0,0,32,32).data,t=Array(27).fill(0);
   for(let i=0;i<d.length;i+=4){
     const R=d[i],G=d[i+1],B=d[i+2],M=Math.max(R,G,B),k=M-Math.min(R,G,B);
@@ -453,7 +457,7 @@ function alvoNaMira(){
 $("fogo").onclick=()=>{
   const v=$("cam");
   if(escaneando){
-    if(pessoa){(fichas[escaneando.u]=fichas[escaneando.u]||[]).push(ficha());recado=escaneando.n+" registrado!";escaneando=null}
+    if(pessoa&&fichaAtual){(fichas[escaneando.u]=fichas[escaneando.u]||[]).push(fichaAtual);recado=escaneando.n+" registrado!";escaneando=null}
     else recado="Nenhuma pessoa na mira";
     recadoAte=Date.now()+2000;desenha();return;
   }
@@ -467,7 +471,7 @@ $("fogo").onclick=()=>{
     if(a&&!a.userData.caiu){a.userData.caiu=Date.now();pontos++;som(160,.35);navigator.vibrate&&navigator.vibrate(80)}
     desenha();return;
   }
-  const alvo=alvoNaMira();
+  const alvo=alvoAtual&&Date.now()-alvoT<900?outros.find(o=>o.u===alvoAtual.u&&o.a&&o.r===eu.r):null;
   if(alvo){$("xis").classList.add("on");setTimeout(()=>$("xis").classList.remove("on"),220)}
   recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?(outros.some(o=>fichas[o.u])?"Roupa só "+Math.round(parecido*100)+"% parecida (precisa de 55%)":"Você ainda não registrou o adversário"):"Errou");recadoAte=Date.now()+1500;
   if(alvo){
@@ -477,6 +481,9 @@ $("fogo").onclick=()=>{
   }
   desenha();
 };
+const atirar=$("fogo").onclick;
+$("fogo").onpointerdown=e=>{e.preventDefault();atirar()};
+$("fogo").onclick=e=>{if(!e||!e.detail)atirar()};
 $("recarga").onclick=()=>{if(Date.now()<ocupado)return;ocupado=Date.now()+1500;sons_recarga();setTimeout(()=>{municao=10;desenha()},1500)};
 $("sair").onclick=$("fechar").onclick=()=>{desliga();room&&room.leave();location.reload()};
 </script>
