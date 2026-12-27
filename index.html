@@ -366,7 +366,7 @@ const fichas={},foto=document.createElement("canvas");
 let compat=false;try{compat=localStorage.getItem("compat")==="1"}catch(e){}
 function diz(t){$("det").textContent="Detector"+(compat?" (compatível)":"")+": "+t+" · toque para trocar o modo"}
 $("det").onclick=()=>{compat=!compat;guarda("compat",compat?"1":"0");location.reload()};
-let listaAntes="",parecido=0;
+let ultimo={t:0},listaAntes="",parecido=0;
 // detecta pessoas no centro da imagem, várias vezes por segundo
 (async function olhar(){
   try{
@@ -382,36 +382,38 @@ let listaAntes="",parecido=0;
       }
       const x=v.videoWidth/2,y=v.videoHeight/2;
       // imagem reduzida: mais rápido e funciona melhor em alguns aparelhos
-      const k=Math.min(1,480/v.videoWidth);
+      const k=Math.min(1,400/v.videoWidth);
       foto.width=Math.round(v.videoWidth*k);foto.height=Math.round(v.videoHeight*k);
       foto.getContext("2d").drawImage(v,0,0,foto.width,foto.height);
       const ini=Date.now();
-      const gente=(await modelo.detect(foto,6,.3)).filter(d=>d.class==="person").map(d=>({bbox:d.bbox.map(n=>n/k)}));
+      const gente=(await modelo.detect(foto,8,.22)).filter(d=>d.class==="person").map(d=>({bbox:d.bbox.map(n=>n/k)}));
       diz(gente.length+" pessoa(s) · "+(Date.now()-ini)+" ms");
-      const achou=gente.find(d=>{const[a,b,w,h]=d.bbox;return x>a&&x<a+w&&y>b&&y<b+h});
-      pessoa=achou?achou.bbox:null;vistoEm=Date.now();
-      $("mira").style.borderColor=pessoa?"#ff3048":"";$("mira").style.boxShadow=pessoa?"0 0 0 6px #ff3048":"";
+      const achou=gente.find(d=>{const[a,b,w,h]=d.bbox;return x>a-w*.15&&x<a+w*1.15&&y>b-h*.15&&y<b+h*1.05});
+      if(achou){pessoa=achou.bbox;vistoEm=Date.now()}else if(Date.now()-vistoEm>700)pessoa=null;
+      const cm=!pessoa?"":escaneando||(eu.a&&alvoNaMira())?"#ff3048":"#ffd21a";
+      $("mira").style.borderColor=cm;$("mira").style.boxShadow=cm?"0 0 0 6px "+cm:"";
     }
   }catch(e){modelo=null;diz("erro: "+String(e.message||e).slice(0,60))}
-  setTimeout(olhar,120);
+  setTimeout(olhar,30);
 })();
 // "ficha" = cores da roupa no tronco, para diferenciar 3 ou mais jogadores
-function ficha(){return[...parte(.2,.33),...parte(.57,.33)]}
+function ficha(){return parte(.15,.75)}
 function parte(topo,alt){
   const[a,b,w,h]=pessoa;
-  cx.drawImage($("cam"),a+w*.3,b+h*topo,w*.4,h*alt,0,0,32,32);
+  cx.drawImage($("cam"),a+w*.2,b+h*topo,w*.6,h*alt,0,0,32,32);
   const d=cx.getImageData(0,0,32,32).data,t=Array(15).fill(0);
   for(let i=0;i<d.length;i+=4){
     const R=d[i],G=d[i+1],B=d[i+2],M=Math.max(R,G,B),k=M-Math.min(R,G,B);
     let n=M<60?12:M<170?13:14;
     if(M>=60&&k/M>.25){const q=M===R?(G-B)/k:M===G?2+(B-R)/k:4+(R-G)/k;n=Math.floor((q*60+360)%360/30)}
-    t[n]+=.5/1024;
+    t[n]+=1/1024;
   }
   return t;
 }
 function alvoNaMira(){
   if(!room||!pessoa||Date.now()-vistoEm>2500)return null;
-  const f=ficha();let melhor=null,maior=.5;parecido=0;
+  const f=ficha();const unico=outros.filter(o=>o.r===eu.r&&o.a).length===1;
+  let melhor=null,maior=unico?.38:.5;parecido=0;
   for(const o of outros){
     if(o.r!==eu.r||!o.a)continue;
     for(const g of fichas[o.u]||[]){
@@ -420,7 +422,9 @@ function alvoNaMira(){
       if(p>maior){maior=p;melhor=o}
     }
   }
-  return melhor;
+  if(melhor){ultimo={u:melhor.u,t:Date.now()};return melhor}
+  // acabou de reconhecer: mantém o mesmo alvo por um instante
+  return outros.find(o=>o.u===ultimo.u&&o.a&&o.r===eu.r&&Date.now()-ultimo.t<1200)||null;
 }
 $("fogo").onclick=()=>{
   const v=$("cam");
@@ -440,7 +444,7 @@ $("fogo").onclick=()=>{
     desenha();return;
   }
   const alvo=alvoNaMira();
-  recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?(outros.some(o=>fichas[o.u])?"Roupa só "+Math.round(parecido*100)+"% parecida (mínimo 50%)":"Você ainda não registrou o adversário"):"Errou");recadoAte=Date.now()+1500;
+  recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?(outros.some(o=>fichas[o.u])?"Roupa só "+Math.round(parecido*100)+"% parecida (pouco para contar)":"Você ainda não registrou o adversário"):"Errou");recadoAte=Date.now()+1500;
   if(alvo){
     $("mira").classList.add("acerto");setTimeout(()=>$("mira").classList.remove("acerto"),300);
     navigator.vibrate&&navigator.vibrate(80);
