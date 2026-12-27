@@ -59,6 +59,7 @@ button{font-weight:700;cursor:pointer}
 #mira:before{content:"";position:absolute;inset:-14px;background:linear-gradient(currentColor,currentColor) 50% 0/2px 11px,linear-gradient(currentColor,currentColor) 50% 100%/2px 11px,linear-gradient(currentColor,currentColor) 0 50%/11px 2px,linear-gradient(currentColor,currentColor) 100% 50%/11px 2px;background-repeat:no-repeat;filter:drop-shadow(0 0 2px #000)}
 #xis{left:50%;top:50%;transform:translate(-50%,-50%);font-size:3rem;color:#fff;opacity:0;pointer-events:none}
 #xis.on{opacity:1}
+#nomes div{position:fixed;transform:translate(-50%,-100%);background:#c22a0ce0;padding:3px 10px;border-radius:6px;font-weight:700;white-space:nowrap;pointer-events:none}
 </style>
 </head>
 <body>
@@ -68,6 +69,7 @@ button{font-weight:700;cursor:pointer}
   <input id="nome" maxlength="14" placeholder="Seu apelido">
   <input id="sala" maxlength="8" placeholder="Código da sala (ex: FESTA1)">
   <p>Seu número de marcador (cada um escolhe um diferente):</p><div id="cores"></div>
+  <p><label><input type="checkbox" id="escan" style="width:auto"> Sem papel: escanear os jogadores</label></p>
   <p><a href="marcadores.html" style="color:#fff">Imprimir marcadores</a></p>
   <button class="main" id="entrar">Ligar câmera e entrar</button>
   <button class="main" id="treinar">Treinar sozinho (drones e bonecos)</button>
@@ -82,6 +84,7 @@ button{font-weight:700;cursor:pointer}
   <button id="mirar" class="hud bt" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>MIRAR</button>
   <div id="mira" class="hud"></div>
   <div id="dano"></div>
+  <div id="nomes" class="hud"></div>
   <div id="xis" class="hud">✕</div>
   <button id="det" class="hud">Detector</button>
   <div id="seta" class="hud" aria-hidden="true"></div>
@@ -262,7 +265,7 @@ let cor=0,room=null,stream=null,eu={},outros=[],visto={},municao=10,entrouEm=0,o
 const guarda=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}};
 CORES.forEach((c,i)=>{const b=document.createElement("button");b.style.background=c[1];b.textContent=i+1;b.setAttribute("aria-label",c[0]);b.onclick=()=>escolhe(i);$("cores").append(b)});
 function escolhe(i){cor=i;[...$("cores").children].forEach((b,j)=>b.className=i===j?"on":"")}
-escolhe(+guarda("cor")||0);$("virar").checked=guarda("virar")==="1";$("virar").onchange=()=>guarda("virar",$("virar").checked?"1":"0");$("nome").value=guarda("nome")||"";$("sala").value=guarda("sala")||"";
+escolhe(+guarda("cor")||0);$("virar").checked=guarda("virar")==="1";setTimeout(()=>{escan=$("escan").checked=guarda("escan")==="1";$("escan").onchange=()=>{escan=$("escan").checked;guarda("escan",escan?"1":"0")}});$("virar").onchange=()=>guarda("virar",$("virar").checked?"1":"0");$("nome").value=guarda("nome")||"";$("sala").value=guarda("sala")||"";
 
 // Sala online pelo PeerJS: o primeiro a entrar é o anfitrião e repassa o estado de todos
 const salaPeer={join(cod){return new Promise((ok,falha)=>{
@@ -349,18 +352,18 @@ function desenha(){
   const repetida=new Set(todos.map(o=>o.c)).size<todos.length;
   let t="",x="",botao=false;
   if(!room){t="";}
-  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":"Cada um com o marcador do seu número no peito.";botao=todos.length>1&&!repetida}
-  else if(fim){t=vivos[0]?(vivos[0]===eu?"Você venceu!":vivos[0].n+" venceu"):"Empate";botao=todos.length>1&&!repetida}
+  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":escan?"Todos precisam ser escaneados: toque no nome e filme o corpo inteiro. Basta um celular escanear cada pessoa.":"Cada um com o marcador do seu número no peito.";botao=todos.length>1&&!repetida&&(!escan||todos.every(o=>amostras(o.u).length))}
+  else if(fim){t=vivos[0]?(vivos[0]===eu?"Você venceu!":vivos[0].n+" venceu"):"Empate";botao=todos.length>1&&!repetida&&(!escan||todos.every(o=>amostras(o.u).length))}
   else if(!eu.p){t="Partida em andamento";x="Você joga na próxima rodada."}
   else if(!eu.a){t="Você foi eliminado";x=por+" acertou você. Não dá para voltar nesta rodada."}
   $("tela").hidden=!t;$("titulo").textContent=t;$("texto").textContent=x;$("comecar").hidden=!botao;
   $("comecar").textContent=eu.r?"Nova rodada":"Começar partida";
-  const marca=JSON.stringify(todos.map(o=>[o.n,o.u,o.a,eu.r,(fichas[o.u]||[]).length]));
-  if(marca!==listaAntes)listaAntes=marca,$("lista").replaceChildren(...todos.map(o=>{const d=document.createElement(o===eu?"div":"button");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent="["+(o.c+1)+"] "+o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");if(false){d.textContent+=fichas[o.u]?" ✓ registrado (toque para outro ângulo)":" · toque para registrar";d.onclick=()=>{escaneando=o;desenha()}}return d}));
+  const marca=JSON.stringify(todos.map(o=>[o.n,o.u,o.a,eu.r,amostras(o.u).length]));
+  if(marca!==listaAntes)listaAntes=marca,$("lista").replaceChildren(...todos.map(o=>{const d=document.createElement(o===eu?"div":"button");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent="["+(o.c+1)+"] "+o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");if(escan&&o!==eu){d.textContent+=amostras(o.u).length?" ✓ cadastrado":" · toque para escanear";d.onclick=()=>{if(eu.f)delete eu.f[o.u];escaneando=o;desenha()}}return d}));
   $("aviso").textContent=!room?"Sem conexão com a sala: saia e tente de novo":eu.a?"Vivos: "+vivos.length:"";
   if(room&&eu.a&&Date.now()<recadoAte)$("aviso").textContent=recado;
   $("info").textContent=(room?"♥ "+eu.v+"  ·  ":"")+municao+"/10";
-  if(escaneando){$("tela").hidden=true;if(Date.now()>=recadoAte)$("aviso").textContent="Aponte para "+escaneando.n+" e toque em ATIRAR"}
+  if(escaneando){$("tela").hidden=true;if(Date.now()>=recadoAte)$("aviso").textContent=escaneando.n+" "+LADOS[((eu.f||{})[escaneando.u]||[]).length%4]+": toque em ATIRAR"}
   if(Date.now()<recadoAte)$("aviso").textContent=recado;
 }
 setInterval(()=>{if(!$("jogo").hidden)desenha()},500);
@@ -424,7 +427,8 @@ async function carregaDetector(){
       const na=m=>gente.filter(d=>{const[a,b,w,h]=d.bbox;return x>a-w*m&&x<a+w*(1+m)&&y>b-h*m&&y<b+h*(1+m)}).sort((p,q)=>p.bbox[2]*p.bbox[3]-q.bbox[2]*q.bbox[3]);
       const achou=na(0)[0]||(gente.length===1?na(.1)[0]:null);
       if(achou){pessoa=achou.bbox;vistoEm=Date.now()}else if(Date.now()-vistoEm>300)pessoa=null;
-      const m=eu.a?alvoNaMira():null;
+      if(escan)nomes(gente);
+      const m=eu.a?alvoNaMira()||(escan&&achou?quemE(achou.bbox):null):null;
       if(m){alvoAtual=m;alvoT=Date.now()}else if(Date.now()-alvoT>300)alvoAtual=null;
       const cm=alvoAtual?"#ff3048":pessoa?"#ffd21a":"";
       $("mira").style.borderColor=cm;$("mira").style.boxShadow=cm?"0 0 0 6px "+cm:"";
@@ -445,6 +449,35 @@ function parte(topo,alt){
     t[n]+=1/1024;
   }
   return t;
+}
+// escaneamento: cada jogador é filmado uma vez e o cadastro vai para todos
+let escan=false;
+const LADOS=["de FRENTE","de um LADO","de COSTAS","do OUTRO lado"];
+const amostras=u=>[eu,...outros].flatMap(p=>(p.f&&p.f[u])||[]);
+function assinatura(bbox){
+  const antes=pessoa;pessoa=bbox;
+  const f=[...parte(.18,.32),...parte(.55,.3)].map(n=>Math.round(n*1000)/1000);
+  pessoa=antes;return f;
+}
+function quemE(bbox){
+  const f=assinatura(bbox);let melhor=null,maior=0,segundo=0;
+  for(const o of outros){
+    if(o.r!==eu.r||!o.a)continue;
+    let p=0;
+    for(const g of amostras(o.u))p=Math.max(p,f.reduce((t,v,i)=>t+Math.min(v,g[i]),0)/2);
+    if(p>maior){segundo=maior;maior=p;melhor=o}else segundo=Math.max(segundo,p);
+  }
+  return maior>=.6&&maior-segundo>=.08?melhor:null;
+}
+function nomes(gente){
+  const v=$("cam"),k=Math.max(innerWidth/v.videoWidth,innerHeight/v.videoHeight)*(mirando?1.6:1);
+  $("nomes").replaceChildren(...gente.slice(0,4).flatMap(d=>{
+    const o=eu.a&&quemE(d.bbox);if(!o)return[];
+    const[a,b,w]=d.bbox,n=document.createElement("div");n.textContent=o.n+" ♥"+o.v;
+    n.style.left=innerWidth/2+(a+w/2-v.videoWidth/2)*k+"px";
+    n.style.top=Math.max(60,innerHeight/2+(b-v.videoHeight/2)*k)+"px";
+    return[n];
+  }));
 }
 function alvoNaMira(){
   const v=$("cam");
@@ -467,8 +500,12 @@ function alvoNaMira(){
 $("fogo").onclick=()=>{
   const v=$("cam");
   if(escaneando){
-    if(pessoa&&fichaAtual){(fichas[escaneando.u]=fichas[escaneando.u]||[]).push(fichaAtual);recado=escaneando.n+" registrado!";escaneando=null}
-    else recado="Nenhuma pessoa na mira";
+    if(pessoa){
+      eu.f=eu.f||{};const lista=eu.f[escaneando.u]=eu.f[escaneando.u]||[];
+      lista.push(assinatura(pessoa));envia();
+      recado=lista.length<4?"Ótimo! Agora "+LADOS[lista.length]:escaneando.n+" cadastrado!";
+      if(lista.length>=4)escaneando=null;
+    }else recado="Não vi a pessoa. Mostre o corpo inteiro.";
     recadoAte=Date.now()+2000;desenha();return;
   }
   if(Date.now()<ocupado||(room&&!eu.a)||(!treino&&!v.videoWidth))return;
