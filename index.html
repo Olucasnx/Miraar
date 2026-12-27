@@ -50,12 +50,16 @@ button{font-weight:700;cursor:pointer}
 #seta{left:50%;top:72%;transform:translateX(-50%);font-size:2.4rem;color:#ffb020;pointer-events:none}
 #cal{left:50%;bottom:calc(8px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:3;text-align:center;font-size:.75rem}
 #cal input{display:block;width:180px;padding:0;margin:0}
+#cores{display:none}
+#dano{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;box-shadow:inset 0 0 90px 40px #ff1020}
+#dano.on{animation:dano .9s}
+@keyframes dano{0%{opacity:1}100%{opacity:0}}
 </style>
 </head>
 <body>
 <div id="menu">
   <h1>Mira AR</h1>
-  <p>Cada jogador escolhe uma cor e prende um papel ou pano dessa cor no peito. Mire na cor do adversário e atire. Um acerto elimina.</p>
+  <p>Mire no adversário e atire. A mira fica vermelha quando reconhece uma pessoa. Três acertos eliminam.</p>
   <input id="nome" maxlength="14" placeholder="Seu apelido">
   <input id="sala" maxlength="8" placeholder="Código da sala (ex: FESTA1)">
   <div id="cores"></div>
@@ -70,6 +74,7 @@ button{font-weight:700;cursor:pointer}
   <div id="girar">Deite o celular para jogar.<br><small>Se a tela não girar, ative a rotação automática.</small></div>
   <button id="mirar" class="hud bt" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>MIRAR</button>
   <div id="mira" class="hud"></div>
+  <div id="dano"></div>
   <div id="seta" class="hud" aria-hidden="true"></div>
   <label id="cal" class="hud" hidden>Ajuste da mira<input id="ajuste" type="range" min="45" max="90" value="66"></label>
   <div id="topo" class="hud"><button id="sair">Sair</button><div id="aviso">Conectando…</div><div id="info"></div></div>
@@ -78,6 +83,8 @@ button{font-weight:700;cursor:pointer}
   <div id="tela" class="hud"><h2 id="titulo"></h2><p id="texto"></p><div id="lista"></div><button class="main" id="comecar">Começar partida</button><button id="fechar">Sair da sala</button></div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -274,7 +281,7 @@ $("entrar").onclick=async()=>{
   $("entrar").disabled=true;
   try{await camera()}catch(e){$("erro").textContent="Câmera indisponível. Abra este link no Chrome ou Safari (não no app do Claude) e permita a câmera.";$("entrar").disabled=false;return}
   $("menu").hidden=true;$("jogo").hidden=false;criaArma();arma3d&&arma3d.luz.color.set(CORES[cor][1]);
-  eu={n:nome,c:cor,r:0,p:false,a:false,h:null,s:0};entrouEm=Date.now();
+  eu={n:nome,c:cor,r:0,p:false,a:false,h:null,s:0,v:100,u:Math.random().toString(36).slice(2)};entrouEm=Date.now();
   try{const l=await lobby;if(l){room=await l.join(cod);entrouEm=Date.now();envia();room.onPeers(ch=>{outros=ch.peers.filter(x=>!x.sameTab&&x.kind==="viewer").map(x=>({id:x.peer,...x.presence})).filter(x=>x.n);sincroniza()},()=>{room=null})}}catch(e){room=null}
   sincroniza();
 };
@@ -285,15 +292,22 @@ function sincroniza(){
   if(max>eu.r)novaRodada(max,Date.now()-entrouEm>2500);
   for(const o of outros){
     const h=o.h;
-    if(h&&h.r===eu.r&&h.c===eu.c&&h.s>(visto[o.id]||0)){
+    if(h&&h.r===eu.r&&h.u===eu.u&&h.s>(visto[o.id]||0)){
       visto[o.id]=h.s;
-      if(eu.a){eu.a=false;por=String(o.n);envia();desliga();navigator.vibrate&&navigator.vibrate([200,80,300]);som(90,.6)}
+      if(eu.a){
+        eu.v=Math.max(0,eu.v-34);por=String(o.n);
+        recado="Você levou um tiro de "+por+"!";recadoAte=Date.now()+1500;
+        $("dano").classList.remove("on");void $("dano").offsetWidth;$("dano").classList.add("on");
+        navigator.vibrate&&navigator.vibrate([200,80,200]);som(90,.5);
+        if(!eu.v){eu.a=false;desliga()}
+        envia();
+      }
     }
   }
   desenha();
 }
 function novaRodada(r,joga){
-  Object.assign(eu,{r,p:joga,a:joga,h:null});municao=10;fimDesde=0;por="";envia();
+  Object.assign(eu,{r,p:joga,a:joga,h:null,v:100});municao=10;fimDesde=0;por="";envia();
   if(joga&&!stream)camera().catch(()=>{});
 }
 function desenha(){
@@ -301,19 +315,21 @@ function desenha(){
   const todos=[eu,...outros],rodada=todos.filter(o=>o.r===eu.r&&o.p),vivos=rodada.filter(o=>o.a);
   let fim=false;
   if(eu.r&&vivos.length<=1){fimDesde=fimDesde||Date.now();fim=Date.now()-fimDesde>2000}else fimDesde=0;
-  const repetida=new Set(todos.map(o=>o.c)).size<todos.length;
+  const repetida=false;
   let t="",x="",botao=false;
   if(!room){t="";}
-  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":"Todos prontos? Coloquem sua cor no peito.";botao=todos.length>1&&!repetida}
+  else if(!eu.r){t="Sala "+$("sala").value.toUpperCase();x=repetida?"Há cores repetidas. Alguém precisa sair e escolher outra.":todos.length<2?"Esperando amigos com o mesmo código…":todos.length>2?"Com 3 ou mais: toque no nome de cada adversário e registre a roupa dele.":"Todos prontos?";botao=todos.length>1&&!repetida}
   else if(fim){t=vivos[0]?(vivos[0]===eu?"Você venceu!":vivos[0].n+" venceu"):"Empate";botao=todos.length>1&&!repetida}
   else if(!eu.p){t="Partida em andamento";x="Você joga na próxima rodada."}
   else if(!eu.a){t="Você foi eliminado";x=por+" acertou você. Não dá para voltar nesta rodada."}
   $("tela").hidden=!t;$("titulo").textContent=t;$("texto").textContent=x;$("comecar").hidden=!botao;
   $("comecar").textContent=eu.r?"Nova rodada":"Começar partida";
-  $("lista").replaceChildren(...todos.map(o=>{const d=document.createElement("div");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent=o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");return d}));
+  $("lista").replaceChildren(...todos.map(o=>{const d=document.createElement("div");d.style.color=(CORES[o.c]||CORES[0])[1];d.textContent=o.n+(o===eu?" (você)":"")+(eu.r&&o.p&&!o.a?" · fora":"");if(o!==eu&&!eu.r&&todos.length>2){d.textContent+=fichas[o.u]?" ✓":" · registrar";d.onclick=()=>{escaneando=o;desenha()}}return d}));
   $("aviso").textContent=!room?"Sem conexão com a sala: saia e tente de novo":eu.a?"Vivos: "+vivos.length:"";
   if(room&&eu.a&&Date.now()<recadoAte)$("aviso").textContent=recado;
-  $("info").textContent=municao+"/10";
+  $("info").textContent=(room?"♥ "+eu.v+"  ·  ":"")+municao+"/10";
+  if(escaneando){$("tela").hidden=true;if(Date.now()>=recadoAte)$("aviso").textContent="Aponte para "+escaneando.n+" e toque em ATIRAR"}
+  if(Date.now()<recadoAte)$("aviso").textContent=recado;
 }
 setInterval(()=>{if(!$("jogo").hidden)desenha()},500);
 $("comecar").onclick=()=>{novaRodada(eu.r+1,true);desenha()};
@@ -341,28 +357,54 @@ function fracao(dados,matiz){
   }
   return n/1024;
 }
-let recado="",recadoAte=0;
+let recado="",recadoAte=0,modelo=null,pessoa=null,vistoEm=0,escaneando=null;
+const fichas={};
+// detecta pessoas no centro da imagem, várias vezes por segundo
+(async function olhar(){
+  try{
+    const v=$("cam");
+    if(!treino&&!$("jogo").hidden&&v.videoWidth){
+      modelo=modelo||await cocoSsd.load({base:"lite_mobilenet_v2"});
+      const x=v.videoWidth/2,y=v.videoHeight/2;
+      const achou=(await modelo.detect(v,6,.45)).find(d=>{const[a,b,w,h]=d.bbox;return d.class==="person"&&x>a+w*.1&&x<a+w*.9&&y>b&&y<b+h});
+      pessoa=achou?achou.bbox:null;vistoEm=Date.now();
+      $("mira").style.borderColor=pessoa?"#ff3048":"";$("mira").style.boxShadow=pessoa?"0 0 0 6px #ff3048":"";
+    }
+  }catch(e){recado="Detector não carregou. Verifique a internet.";recadoAte=Date.now()+3000}
+  setTimeout(olhar,120);
+})();
+// "ficha" = cores da roupa no tronco, para diferenciar 3 ou mais jogadores
+function ficha(){
+  const[a,b,w,h]=pessoa;
+  cx.drawImage($("cam"),a+w*.3,b+h*.2,w*.4,h*.35,0,0,32,32);
+  const d=cx.getImageData(0,0,32,32).data,t=Array(15).fill(0);
+  for(let i=0;i<d.length;i+=4){
+    const R=d[i],G=d[i+1],B=d[i+2],M=Math.max(R,G,B),k=M-Math.min(R,G,B);
+    let n=M<60?12:M<170?13:14;
+    if(M>=60&&k/M>.25){const q=M===R?(G-B)/k:M===G?2+(B-R)/k:4+(R-G)/k;n=Math.floor((q*60+360)%360/30)}
+    t[n]+=1/1024;
+  }
+  return t;
+}
 function alvoNaMira(){
-  const v=$("cam");
-  if(!v.videoWidth||!room)return null;
-  const l=Math.min(v.videoWidth,v.videoHeight)*(mirando?.056:.09);
-  cx.drawImage(v,(v.videoWidth-l)/2,(v.videoHeight-l)/2,l,l,0,0,32,32);
-  const px=cx.getImageData(0,0,32,32).data;
-  let melhor=null,maior=.06;
-  for(const o of outros){
-    if(o.r!==eu.r||!o.a||!CORES[o.c])continue;
-    const f=fracao(px,CORES[o.c][2]);
-    if(f>maior){maior=f;melhor=o}
+  if(!room||!pessoa||Date.now()-vistoEm>900)return null;
+  const vivos=outros.filter(o=>o.r===eu.r&&o.a);
+  if(vivos.length<2)return vivos[0]||null;
+  const f=ficha();let melhor=null,maior=0;
+  for(const o of vivos){
+    const g=fichas[o.u];if(!g)continue;
+    const p=f.reduce((t,v,i)=>t+Math.min(v,g[i]),0);
+    if(p>maior){maior=p;melhor=o}
   }
   return melhor;
 }
-setInterval(()=>{
-  if(treino||$("jogo").hidden)return;
-  const a=eu.a?alvoNaMira():null,m=$("mira");
-  m.style.borderColor=a?CORES[a.c][1]:"";m.style.boxShadow=a?"0 0 0 6px "+CORES[a.c][1]:"";
-},150);
 $("fogo").onclick=()=>{
   const v=$("cam");
+  if(escaneando){
+    if(pessoa){fichas[escaneando.u]=ficha();recado=escaneando.n+" registrado!";escaneando=null}
+    else recado="Nenhuma pessoa na mira";
+    recadoAte=Date.now()+2000;desenha();return;
+  }
   if(Date.now()<ocupado||(room&&!eu.a)||(!treino&&!v.videoWidth))return;
   if(!municao){ruido(.05,3000,.6,0,"bandpass");$("aviso").textContent="Sem munição, recarregue";return}
   ocupado=Date.now()+400;municao--;tiro();
@@ -374,11 +416,11 @@ $("fogo").onclick=()=>{
     desenha();return;
   }
   const alvo=alvoNaMira();
-  recado=alvo?"Acertou "+alvo.n+"!":"Errou: cor do adversário não reconhecida";recadoAte=Date.now()+1500;
+  recado=alvo?"Acertou "+alvo.n+"!":(pessoa?"Jogador não identificado: registre antes da partida":"Errou");recadoAte=Date.now()+1500;
   if(alvo){
     $("mira").classList.add("acerto");setTimeout(()=>$("mira").classList.remove("acerto"),300);
     navigator.vibrate&&navigator.vibrate(80);
-    if(room){eu.h={c:alvo.c,r:eu.r,s:++eu.s};envia()}
+    if(room){eu.h={u:alvo.u,r:eu.r,s:++eu.s};envia()}
   }
   desenha();
 };
