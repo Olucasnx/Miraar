@@ -55,6 +55,9 @@ button{font-weight:700;cursor:pointer}
 #dano.on{animation:dano .9s}
 @keyframes dano{0%{opacity:1}100%{opacity:0}}
 #det{left:50%;bottom:6px;transform:translateX(-50%);font-size:.7rem;padding:6px 10px;z-index:6;white-space:nowrap}
+#mira:before{content:"";position:absolute;inset:-14px;background:linear-gradient(currentColor,currentColor) 50% 0/2px 11px,linear-gradient(currentColor,currentColor) 50% 100%/2px 11px,linear-gradient(currentColor,currentColor) 0 50%/11px 2px,linear-gradient(currentColor,currentColor) 100% 50%/11px 2px;background-repeat:no-repeat;filter:drop-shadow(0 0 2px #000)}
+#xis{left:50%;top:50%;transform:translate(-50%,-50%);font-size:3rem;color:#fff;opacity:0;pointer-events:none}
+#xis.on{opacity:1}
 </style>
 </head>
 <body>
@@ -66,6 +69,7 @@ button{font-weight:700;cursor:pointer}
   <div id="cores"></div>
   <button class="main" id="entrar">Ligar câmera e entrar</button>
   <button class="main" id="treinar">Treinar sozinho (drones e bonecos)</button>
+  <p><label><input type="checkbox" id="virar" style="width:auto"> Arma do arquivo aparece ao contrário</label></p>
   <p><a href="ar.html" style="color:#fff">Treino em AR (só Android)</a></p>
   <p id="erro" role="alert"></p>
 </div>
@@ -76,6 +80,7 @@ button{font-weight:700;cursor:pointer}
   <button id="mirar" class="hud bt" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>MIRAR</button>
   <div id="mira" class="hud"></div>
   <div id="dano"></div>
+  <div id="xis" class="hud">✕</div>
   <button id="det" class="hud">Detector</button>
   <div id="seta" class="hud" aria-hidden="true"></div>
   <label id="cal" class="hud" hidden>Ajuste da mira<input id="ajuste" type="range" min="45" max="90" value="66"></label>
@@ -89,6 +94,7 @@ button{font-weight:700;cursor:pointer}
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/tf-backend-wasm.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 let alvoQ=null,giro=false,treino=false,mundo,palco,alvosT,pontos=0,mirando=false,recuo=0,clarao=0,arma3d=null;
@@ -159,7 +165,8 @@ function criaArma(){
     }
     a.userData={ang,y,caiu:0};alvosT.add(a);
   });
-  let t=0;
+  let t=0,ultimoTiro=0;
+  const latao=mat(0xc9a14a,.8,.3),capsulas=[];
   (function quadro(){
     requestAnimationFrame(quadro);
     const w=innerWidth,h=innerHeight;
@@ -169,6 +176,14 @@ function criaArma(){
     g.position.set(.4*(1-t)+(Math.random()-.5)*recuo*.02,-.17*(1-t)+b+recuo*.03*(1-t*.7),-1.2+recuo*.2*(1-t*.4));
     g.rotation.set(recuo*.17*(1-t*.8),.13*(1-t),0);
     fogo.visible=Date.now()<clarao;
+    if(clarao&&clarao!==ultimoTiro){
+      ultimoTiro=clarao;
+      const c=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,.05,10),latao);
+      c.position.set(g.position.x+.08,g.position.y-.14,g.position.z);
+      c.userData={v:new THREE.Vector3(.012+Math.random()*.006,.018,.004),n:0};cena.add(c);capsulas.push(c);
+    }
+    for(const c of capsulas){c.userData.v.y-=.0015;c.position.add(c.userData.v);c.rotation.x+=.35;c.rotation.z+=.2;c.userData.n++}
+    while(capsulas[0]&&capsulas[0].userData.n>45)cena.remove(capsulas.shift());
     rd.clear();
     if(treino){
       for(const a of alvosT.children){
@@ -194,6 +209,17 @@ function criaArma(){
     rd.render(cena,olho);
   })();
   arma3d={luz};
+  if(THREE.GLTFLoader)new THREE.GLTFLoader().load("arma.glb",gltf=>{
+    const m=gltf.scene,pivo=new THREE.Group(),caixa=()=>new THREE.Box3().setFromObject(pivo),tam=new THREE.Vector3(),meio=new THREE.Vector3();
+    pivo.add(m);caixa().getSize(tam);
+    if(tam.x>tam.z)m.rotation.y=Math.PI/2;
+    if(guarda("virar")==="1")m.rotation.y+=Math.PI;
+    caixa().getSize(tam);pivo.scale.setScalar(1.05/tam.z);
+    const b=caixa();b.getCenter(meio);
+    pivo.position.set(-meio.x,-.035-b.max.y,-.3-meio.z);
+    for(const c of g.children)if(c!==fogo&&!(c.geometry&&c.geometry.type==="SphereGeometry"&&c.material.color.getHex()===0xff2020))c.visible=false;
+    g.add(pivo);
+  },undefined,()=>{});
 }
 function mira(v){
   mirando=v;$("cam").style.transform=v?"scale(1.6)":"";$("mira").hidden=v;
@@ -234,7 +260,7 @@ let cor=0,room=null,stream=null,eu={},outros=[],visto={},municao=10,entrouEm=0,o
 const guarda=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}};
 CORES.forEach((c,i)=>{const b=document.createElement("button");b.style.background=c[1];b.setAttribute("aria-label",c[0]);b.onclick=()=>escolhe(i);$("cores").append(b)});
 function escolhe(i){cor=i;[...$("cores").children].forEach((b,j)=>b.className=i===j?"on":"")}
-escolhe(+guarda("cor")||0);$("nome").value=guarda("nome")||"";$("sala").value=guarda("sala")||"";
+escolhe(+guarda("cor")||0);$("virar").checked=guarda("virar")==="1";$("virar").onchange=()=>guarda("virar",$("virar").checked?"1":"0");$("nome").value=guarda("nome")||"";$("sala").value=guarda("sala")||"";
 
 // Sala online pelo PeerJS: o primeiro a entrar é o anfitrião e repassa o estado de todos
 const salaPeer={join(cod){return new Promise((ok,falha)=>{
@@ -388,8 +414,9 @@ let ultimo={t:0},listaAntes="",parecido=0;
       const ini=Date.now();
       const gente=(await modelo.detect(foto,8,.22)).filter(d=>d.class==="person").map(d=>({bbox:d.bbox.map(n=>n/k)}));
       diz(gente.length+" pessoa(s) · "+(Date.now()-ini)+" ms");
-      const achou=gente.find(d=>{const[a,b,w,h]=d.bbox;return x>a-w*.15&&x<a+w*1.15&&y>b-h*.15&&y<b+h*1.05});
-      if(achou){pessoa=achou.bbox;vistoEm=Date.now()}else if(Date.now()-vistoEm>700)pessoa=null;
+      const na=m=>gente.filter(d=>{const[a,b,w,h]=d.bbox;return x>a-w*m&&x<a+w*(1+m)&&y>b-h*m&&y<b+h*(1+m)}).sort((p,q)=>p.bbox[2]*p.bbox[3]-q.bbox[2]*q.bbox[3]);
+      const achou=na(0)[0]||(gente.length===1?na(.1)[0]:null);
+      if(achou){pessoa=achou.bbox;vistoEm=Date.now()}else if(Date.now()-vistoEm>300)pessoa=null;
       const cm=!pessoa?"":escaneando||(eu.a&&alvoNaMira())?"#ff3048":"#ffd21a";
       $("mira").style.borderColor=cm;$("mira").style.boxShadow=cm?"0 0 0 6px "+cm:"";
     }
@@ -397,34 +424,31 @@ let ultimo={t:0},listaAntes="",parecido=0;
   setTimeout(olhar,30);
 })();
 // "ficha" = cores da roupa no tronco, para diferenciar 3 ou mais jogadores
-function ficha(){return parte(.15,.75)}
+function ficha(){return parte(.18,.42)}
 function parte(topo,alt){
   const[a,b,w,h]=pessoa;
   cx.drawImage($("cam"),a+w*.2,b+h*topo,w*.6,h*alt,0,0,32,32);
-  const d=cx.getImageData(0,0,32,32).data,t=Array(15).fill(0);
+  const d=cx.getImageData(0,0,32,32).data,t=Array(27).fill(0);
   for(let i=0;i<d.length;i+=4){
     const R=d[i],G=d[i+1],B=d[i+2],M=Math.max(R,G,B),k=M-Math.min(R,G,B);
-    let n=M<60?12:M<170?13:14;
-    if(M>=60&&k/M>.25){const q=M===R?(G-B)/k:M===G?2+(B-R)/k:4+(R-G)/k;n=Math.floor((q*60+360)%360/30)}
+    let n=M<60?24:M<170?25:26;
+    if(M>=60&&k/M>.25){const q=M===R?(G-B)/k:M===G?2+(B-R)/k:4+(R-G)/k;n=Math.floor((q*60+360)%360/30)+(k/M>.55&&M>110?12:0)}
     t[n]+=1/1024;
   }
   return t;
 }
 function alvoNaMira(){
   if(!room||!pessoa||Date.now()-vistoEm>2500)return null;
-  const f=ficha();const unico=outros.filter(o=>o.r===eu.r&&o.a).length===1;
-  let melhor=null,maior=unico?.38:.5;parecido=0;
+  const f=ficha();let melhor=null,maior=0,segundo=0;
   for(const o of outros){
     if(o.r!==eu.r||!o.a)continue;
-    for(const g of fichas[o.u]||[]){
-      const p=f.reduce((t,v,i)=>t+Math.min(v,g[i]),0);
-      parecido=Math.max(parecido,p);
-      if(p>maior){maior=p;melhor=o}
-    }
+    let p=0;
+    for(const g of fichas[o.u]||[])p=Math.max(p,f.reduce((t,v,i)=>t+Math.min(v,g[i]),0));
+    if(p>maior){segundo=maior;maior=p;melhor=o}else segundo=Math.max(segundo,p);
   }
-  if(melhor){ultimo={u:melhor.u,t:Date.now()};return melhor}
-  // acabou de reconhecer: mantém o mesmo alvo por um instante
-  return outros.find(o=>o.u===ultimo.u&&o.a&&o.r===eu.r&&Date.now()-ultimo.t<1200)||null;
+  parecido=maior;
+  // só conta se for parecido E claramente mais que com qualquer outro jogador
+  return maior>=.55&&maior-segundo>=.1?melhor:null;
 }
 $("fogo").onclick=()=>{
   const v=$("cam");
@@ -444,7 +468,8 @@ $("fogo").onclick=()=>{
     desenha();return;
   }
   const alvo=alvoNaMira();
-  recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?(outros.some(o=>fichas[o.u])?"Roupa só "+Math.round(parecido*100)+"% parecida (pouco para contar)":"Você ainda não registrou o adversário"):"Errou");recadoAte=Date.now()+1500;
+  if(alvo){$("xis").classList.add("on");setTimeout(()=>$("xis").classList.remove("on"),220)}
+  recado=alvo?"Tiro em "+alvo.n+" (vida dele: "+alvo.v+")":(pessoa?(outros.some(o=>fichas[o.u])?"Roupa só "+Math.round(parecido*100)+"% parecida (precisa de 55%)":"Você ainda não registrou o adversário"):"Errou");recadoAte=Date.now()+1500;
   if(alvo){
     $("mira").classList.add("acerto");setTimeout(()=>$("mira").classList.remove("acerto"),300);
     navigator.vibrate&&navigator.vibrate(80);
